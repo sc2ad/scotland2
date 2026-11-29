@@ -13,9 +13,7 @@
     "workspace": {
       "scripts": {
         "build": [
-          "pwsh ./build.ps1",
-          "cmake -E make_directory extern/build",
-          "cmake -E copy build/libsl2.so extern/build/libsl2.so"
+          "pwsh ./build.ps1"
         ],
         "copy": [
           "pwsh ./copy.ps1"
@@ -23,7 +21,7 @@
       },
       "ndk": "^29.0.0",
       "outBinaries": [
-        "libsl2.so"
+        "build/libsl2.so"
       ],
       "cmake": false
     },
