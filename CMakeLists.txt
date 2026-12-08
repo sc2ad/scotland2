@@ -86,6 +86,8 @@ target_include_directories(${COMPILE_ID} PRIVATE
     ${EXTERN_DIR}/includes/capstone
 )
 target_link_libraries(${COMPILE_ID} PRIVATE "${EXTERN_DIR}/libs/libcapstone.a")
+# Only export the modloader API, not statically linked libraries (capstone, libc++)
+target_link_options(${COMPILE_ID} PRIVATE -Wl,--exclude-libs,ALL)
 
 
 if (${BUILD_FOR} STREQUAL LINUX)
