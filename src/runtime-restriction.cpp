@@ -3,6 +3,9 @@
 #include "linker_namespaces.hpp"
 #include "log.h"
 
+#ifdef __ANDROID__
+#include <android/api-level.h>
+#endif
 #include <elf.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -27,6 +30,19 @@ get_soname_t get_soname = nullptr;
 get_primary_namespace_t get_primary_namespace = nullptr;
 
 android_namespace_t* mainNamespace = nullptr;
+
+#ifdef __ANDROID__
+// Android 10 uses a name pointer and two flags before the path vector.
+// https://android.googlesource.com/platform/bionic/+/android-10.0.0_r47/linker/linker_namespaces.h
+struct Android10Namespace {
+  const char* name;
+  bool isolated;
+  bool greylist_enabled;
+  std::vector<std::string> ld_library_paths;
+};
+static_assert(offsetof(Android10Namespace, ld_library_paths) == 16);
+static Android10Namespace* android10Namespace = nullptr;
+#endif
 
 bool init(std::string_view modloaderFile) {
   if (mainNamespace == nullptr) {
@@ -98,6 +114,13 @@ bool init(std::string_view modloaderFile) {
       }
     }
     if (mainNamespace != nullptr) {
+#ifdef __ANDROID__
+      if (android_get_device_api_level() == 29) {
+        android10Namespace = reinterpret_cast<Android10Namespace*>(mainNamespace);
+        LOG_DEBUG("Android 10 modloader namespace: {}", fmt::ptr(android10Namespace));
+        return true;
+      }
+#endif
       mprotect(reinterpret_cast<void*>(PAGE_START(reinterpret_cast<uintptr_t>(mainNamespace))), kPageSize,
                PROT_READ | PROT_WRITE);
       mainNamespace->set_isolated(false);
@@ -114,6 +137,19 @@ bool add_ld_library_paths(std::vector<std::string>&& paths) {
   if (mainNamespace == nullptr) {
     return false;
   }
+#ifdef __ANDROID__
+  if (android10Namespace) {
+    // Bionic can make the namespace read-only again after dlopen.
+    auto* page = reinterpret_cast<void*>(PAGE_START(reinterpret_cast<uintptr_t>(android10Namespace)));
+    if (mprotect(page, kPageSize, PROT_READ | PROT_WRITE) != 0) return false;
+    auto& current = android10Namespace->ld_library_paths;
+    // Keep bionic's initial allocation out of the app's allocator.
+    [[clang::no_destroy]] static const auto original = std::move(current);
+    if (current.empty()) current = original;
+    current.insert(current.end(), paths.begin(), paths.end());
+    return true;
+  }
+#endif
   std::vector<std::string> ldPaths = mainNamespace->get_ld_library_paths();
   ldPaths.insert(ldPaths.end(), paths.begin(), paths.end());
   mainNamespace->set_ld_library_paths(std::move(ldPaths));
